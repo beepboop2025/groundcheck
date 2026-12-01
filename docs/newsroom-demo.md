@@ -237,6 +237,12 @@ so the verdict is `unverified` with confidence 0.15 and the tag `no_stance`.
 With a model configured, the stance step described in the README would read
 that passage; this run did not test that step.
 
+The `snippet` in this output is an excerpt from the Wikipedia article
+[SONIA (interest rate)](https://en.wikipedia.org/?curid=1859819), by Wikipedia
+contributors, available under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). It appears here
+as the engine returned it.
+
 <details>
 <summary>Full output of <code>verify_claim</code> on the fourth claim</summary>
 
