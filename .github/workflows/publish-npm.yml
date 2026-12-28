@@ -1,0 +1,39 @@
+name: publish-npm
+
+# Publishes the npm package groundcheck-mcp (the folder server/).
+# npm trusts this one file through its "trusted publisher" setting, so no token is stored anywhere.
+# Started by a tag npm-v<version> that sits on main. npm itself refuses a version it already has.
+
+on:
+  push:
+    tags: ["npm-v*"]
+
+permissions:
+  contents: read
+  id-token: write            # npm checks the workflow's own identity
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: The tag, the package and main belong together
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          test "npm-v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+      - run: npm install --global npm@11.8.0
+      - run: npm ci
+      - run: npm test
+      - run: npm publish --access public
