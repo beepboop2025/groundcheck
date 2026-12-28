@@ -110,6 +110,7 @@ def test_facilitator_post_signs_with_cdp_when_enabled(monkeypatch):
 
 def test_requirements_description_within_cdp_limit(monkeypatch):
     monkeypatch.setenv("GROUNDCHECK_X402_PAY_TO", "0xdead")
-    reqs = x402._requirements("/check", "https://groundcheck.seiche.info/check", "base")
-    assert len(reqs["description"]) <= 500
-    assert "grounding" in reqs["description"].lower()
+    for path, word in (("/extract", "claim extraction"), ("/resolve", "instrument-identity")):
+        reqs = x402._requirements(path, f"https://groundcheck.seiche.info{path}", "base")
+        assert len(reqs["description"]) <= 500
+        assert word in reqs["description"].lower()

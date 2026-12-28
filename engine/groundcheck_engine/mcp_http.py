@@ -11,13 +11,15 @@ endpoints do.
 
 Surface and payment mirror the REST side exactly:
   verify_claim       free (rate limited)
-  check_citations    x402-priced (same price as POST /check)
+  check_citations    free, with a daily limit per address (as POST /check)
+  attest_delivery    free, same limit (as POST /attest-delivery)
   resolve_instrument x402-priced (same price as POST /resolve)
   extract_claims     x402-priced (same price as POST /extract)
-  attest_delivery    x402-priced (same price as POST /attest-delivery)
-Unpaid calls to a priced tool answer HTTP 402 with the offer, so a
-wallet-holding agent can pay and retry. Free daily quota applies first, exactly
-like the REST paths.
+Unpaid calls to a priced tool answer with the x402 offer, so a wallet-holding
+agent can pay and retry. Free daily quota applies first, exactly like the REST
+paths. The two free document tools run a language model step, so they are not
+for sale (config.X402_PRICES_USD); past the daily limit they answer a tool
+error that says when they open again.
 
 Where a language model sits (disclosure.py): stance classification in
 verify_claim and check_citations, and in the claim checks of attest_delivery.
@@ -33,7 +35,7 @@ from . import config, disclosure, x402
 
 PROTOCOL_VERSION = "2025-06-18"
 SERVER_NAME = "groundcheck"
-SERVER_VERSION = "0.7.3"
+SERVER_VERSION = "0.7.4"
 
 PARSE_ERROR = -32700
 INVALID_REQUEST = -32600
@@ -43,8 +45,8 @@ INTERNAL_ERROR = -32603
 
 MAX_BATCH = 8
 
-# tool name -> the REST path whose price and free-quota it shares. A tool absent
-# from this map is free.
+# tool name -> the REST path whose price, free quota and daily limit it shares.
+# A tool absent from this map is free, and so is a path without a price.
 TOOL_PRICED_AS = {
     "check_citations": "/check",
     "resolve_instrument": "/resolve",
@@ -106,8 +108,8 @@ TOOLS: list[dict] = [
             "sentences are checked (questions, opinions and instructions are skipped), at "
             "most max_claims of them, and evidence comes from web, encyclopedic and news "
             "sources, so very recent, private, niche or opinion claims come back "
-            "unverified or insufficient. Paid per call (x402): an unpaid call returns the "
-            "payment offer."
+            "unverified or insufficient. Free, with a daily limit per address on the "
+            "hosted server."
         ),
         "inputSchema": {
             "type": "object",
@@ -126,11 +128,12 @@ TOOLS: list[dict] = [
         "description": (
             "Resolve a security identifier (ticker, ISIN, CUSIP, SEDOL or FIGI) or an "
             "instrument name to canonical FIGI records via OpenFIGI, Bloomberg's open "
-            "symbology, with provenance and a signed receipt. "
+            "symbology, with provenance (source, address and time). "
             + disclosure.TOOL_RULE_BASED + " Returns matched, "
             "instruments and provenance. Useful whenever a claim, order or document names "
             "a security: it shows exactly which instrument is meant, disambiguating "
-            "tickers that collide across exchanges, and the receipt proves the mapping. "
+            "tickers that collide across exchanges, and the provenance says where the "
+            "mapping came from. "
             "An explicit identifier resolves more reliably than a plain name; id_type is "
             "auto-detected from the value's shape when omitted. Limits: conservative by "
             "design, it resolves explicit identifiers and returns matched=false rather "
@@ -159,7 +162,7 @@ TOOLS: list[dict] = [
             "Split text into independently checkable atomic factual claims: the low-cost "
             "first step of a verification loop (extract, ground, attest). Returns claims, "
             "count and input_sha256, plus a signed receipt bound to the input hash. "
-            "Useful to see which claims a document makes before paying to ground them, to "
+            "Useful to see which claims a document makes before grounding them, to "
             "budget a verification pass by grounding only the claims that matter, or to "
             "prove later exactly which claims came from which text. Extraction is "
             "rule-based and auditable (sentence filtering plus conjunction splitting, no "
@@ -197,7 +200,8 @@ TOOLS: list[dict] = [
             "confirmed). Limits: it judges consistency with what was advertised, never "
             "service quality. Payment binding records which receipt was presented; "
             "on-chain confirmation is a separate step. Claim checks share the usual "
-            "source-coverage limits. Paid per call (x402)."
+            "source-coverage limits. Free, with a daily limit per address on the hosted "
+            "server."
         ),
         "inputSchema": {
             "type": "object",
@@ -255,7 +259,8 @@ for _t in TOOLS:
 del _t
 
 # Prompts: playbooks MCP clients surface as slash commands. They lead with
-# the free tool; the paid bundle appears only where the receipt is the point.
+# the free single-claim tool; the whole-document check appears where one receipt
+# over the exact text is the point.
 PROMPTS = {
     "ground_before_answering": (
         "Ground a claim before asserting it",
@@ -285,8 +290,8 @@ PROMPTS = {
             "Take the draft I provide and check it before publication: run "
             "verify_claim on each factual sentence (free), or check_citations "
             "on the full text for one signed receipt bound to a hash of the "
-            "exact text (it is not on the price list, and a hosted engine may "
-            "answer it with an x402 offer). Both use a language model to "
+            "exact text (free as well, with a daily limit on the hosted "
+            "engine). Both use a language model to "
             "label each source's stance, so every verdict is a signal for me "
             "to weigh, not an approval. Produce a per-claim table: claim, "
             "verdict, sufficiency, and the fix (cite, soften, or delete). I "

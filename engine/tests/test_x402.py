@@ -35,6 +35,10 @@ def client(monkeypatch):
 def _enable(monkeypatch, free_per_day=None):
     monkeypatch.setenv("GROUNDCHECK_X402_PAY_TO",
                        "0x000000000000000000000000000000000000dEaD")
+    # /check and /attest-delivery are free by default (test_free_documents.py).
+    # These tests are about the payment gate, so they set an operator's price.
+    monkeypatch.setitem(app_mod.config.X402_PRICES_USD, "/check", 0.02)
+    monkeypatch.setitem(app_mod.config.X402_PRICES_USD, "/attest-delivery", 0.05)
     if free_per_day is not None:
         monkeypatch.setattr(app_mod.config, "X402_FREE_PER_DAY", free_per_day)
 
@@ -299,7 +303,8 @@ def test_openapi_marks_paid_and_free_surfaces():
     assert schema["info"]["contact"]["email"]
     assert "x402" in schema["components"]["securitySchemes"]
     paths = schema["paths"]
-    assert paths["/check"]["post"]["security"] == [{"x402": []}]
+    assert paths["/extract"]["post"]["security"] == [{"x402": []}]
+    assert paths["/check"]["post"]["security"] == []
     assert paths["/verify"]["post"]["security"] == []
 
 
@@ -324,11 +329,11 @@ def test_openapi_discovery_contract():
     app_mod.app.openapi_schema = None
     schema = app_mod.app.openapi()
     assert schema["info"]["x-guidance"]
-    check_op = schema["paths"]["/check"]["post"]
-    assert check_op["responses"]["402"]["description"] == "Payment Required"
-    pinfo = check_op["x-payment-info"]
+    paid_op = schema["paths"]["/extract"]["post"]
+    assert paid_op["responses"]["402"]["description"] == "Payment Required"
+    pinfo = paid_op["x-payment-info"]
     assert pinfo["price"]["mode"] == "fixed"
     assert pinfo["price"]["currency"] == "USD"
     assert pinfo["protocols"] == [{"x402": {}}]
-    assert check_op["requestBody"]["content"]["application/json"]["schema"]
+    assert paid_op["requestBody"]["content"]["application/json"]["schema"]
 

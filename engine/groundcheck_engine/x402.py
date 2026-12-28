@@ -1,8 +1,10 @@
 """x402 — machine-payable claim checking (USDC per call, no account).
 
-The engine's public surface stays free (/verify, /search, the landing demo).
-This module adds a machine-payable lane for the expensive batch endpoint
-(/check): AI agents with wallets pay per call over the x402 protocol
+The engine's public surface stays free (/verify, /search, the landing demo), and
+so do the two document routes that run a language model step (/check and
+/attest-delivery, with a daily limit). This module adds a machine-payable lane
+for the rule-based routes with a price (config.X402_PRICES_USD: /extract and
+/resolve): AI agents with wallets pay per call over the x402 protocol
 (HTTP 402 + a signed stablecoin transfer authorization, verified and settled
 through a facilitator). No signup, no API key, one call at a time.
 
@@ -715,10 +717,10 @@ def manifest(base_url: str) -> dict:
         "description": "Verification layer for agentic commerce — claim "
                        "grounding, citation attestation, and signed delivery "
                        "receipts that bind an x402 payment to what the paid "
-                       "service actually delivered. Free single-claim "
-                       "grounding; machine-payable document attestation, "
-                       "claim extraction, and third-party delivery "
-                       "verification, every answer offline-verifiable.",
+                       "service actually delivered. Single-claim grounding is "
+                       "free, and so are document checks and delivery receipts, "
+                       "with a daily limit; claim extraction and instrument "
+                       "identity are machine-payable.",
         "tags": ["enrichment", "grounding", "citations", "attested",
                  "machine-verified", "verified-data", "research",
                  "agent-tools", "claim-verification", "delivery-verification",
@@ -738,4 +740,8 @@ def manifest(base_url: str) -> dict:
             for path, usd in sorted(config.X402_PRICES_USD.items())
         ],
         "alwaysFree": ["/verify", "/search", "/health"],
+        "freeWithDailyLimit": {
+            "paths": [p for p in config.DOCUMENT_PATHS if price_usd(p) is None],
+            "documentsPerAddressPerDay": config.FREE_DOCUMENTS_PER_DAY or None,
+        },
     }

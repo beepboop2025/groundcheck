@@ -241,25 +241,23 @@ def _enable(monkeypatch, free_per_day=0):
     monkeypatch.setattr(app_mod.config, "X402_FREE_PER_DAY", free_per_day)
 
 
-def test_new_paths_are_priced_and_402_when_unpaid(client, monkeypatch):
+def test_extract_is_priced_and_the_delivery_receipt_is_free(client, monkeypatch):
     _enable(monkeypatch)
-    for path, payload in [
-        ("/extract", {"text": DELIVERED_PROSE}),
-        ("/attest-delivery", {"service": "v", "response_text": DELIVERED_PROSE}),
-    ]:
-        r = client.post(path, json=payload)
-        assert r.status_code == 402, path
-        assert r.json()["accepts"], path
+    r = client.post("/extract", json={"text": DELIVERED_PROSE})
+    assert r.status_code == 402 and r.json()["accepts"]
+    r = client.post("/attest-delivery", json={"service": "v", "response_text": DELIVERED_PROSE})
+    assert r.status_code == 200 and r.json()["attestation"]["attested"] is True
 
 
 def test_manifest_lists_new_resources_and_vocabulary(client, monkeypatch):
     _enable(monkeypatch)
     m = client.get("/.well-known/x402").json()
     paths = {res["path"] for res in m["resources"]}
-    assert {"/check", "/resolve", "/extract", "/attest-delivery"} <= paths
+    assert paths == {"/resolve", "/extract"}
+    assert m["freeWithDailyLimit"]["paths"] == ["/check", "/attest-delivery"]
     prices = {res["path"]: res["priceUSD"] for res in m["resources"]}
     assert prices["/extract"] == pytest.approx(0.005)
-    assert prices["/attest-delivery"] == pytest.approx(0.05)
+    assert prices["/resolve"] == pytest.approx(0.005)
     assert "delivery-verification" in m["tags"]
     assert "agentic-commerce" in m["tags"]
 
@@ -284,7 +282,7 @@ def test_mcp_lists_five_tools_with_prices(client, monkeypatch):
     assert set(tools) == {"verify_claim", "check_citations",
                           "resolve_instrument", "extract_claims",
                           "attest_delivery"}
-    assert tools["attest_delivery"]["_meta"]["x402"]["price"]["amount"] == "0.050000"
+    assert "_meta" not in tools["attest_delivery"]
     assert tools["extract_claims"]["_meta"]["x402"]["price"]["amount"] == "0.005000"
     assert "_meta" not in tools["verify_claim"]
 

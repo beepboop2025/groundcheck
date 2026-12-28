@@ -18,7 +18,7 @@
 - Every result carries an ai_disclosure field with the statement for its route; the classifier field names what ran.
 
 ## Remote MCP (no install)
-- Add the hosted engine as a remote MCP server by URL: https://groundcheck.seiche.info/mcp (streamable-HTTP JSON-RPC: initialize, tools/list, tools/call). Works in Claude/ChatGPT/Cursor connectors and MCP gateways (Smithery, Glama). verify_claim is free; check_citations, resolve_instrument, extract_claims, and attest_delivery are x402-paid with the same free daily quota as the REST paths. check_citations is not on the price list (see AI disclosure and Pricing).
+- Add the hosted engine as a remote MCP server by URL: https://groundcheck.seiche.info/mcp (streamable-HTTP JSON-RPC: initialize, tools/list, tools/call). Works in Claude/ChatGPT/Cursor connectors and MCP gateways (Smithery, Glama). verify_claim is free; check_citations and attest_delivery are free with a daily limit per address; resolve_instrument and extract_claims are x402-paid with the same free daily quota as the REST paths (see Pricing).
 
 ## Install
 - Engine (Python, FastAPI): `make install && export GROQ_API_KEY=... && make engine` (runs on :8723)
@@ -39,9 +39,8 @@
 - POST /verify (single claim): always free, rate-limited.
 - POST /extract (claim extraction only): free daily quota per IP, then USD 0.005 per call in USDC.
 - POST /resolve (attested instrument identity): same free daily quota, then USD 0.005 per call in USDC.
-- POST /check (batch document check, an opt-in AI service): not on the price list, because its verdicts come from a language model. The hosted engine still answers an unpaid call with an x402 offer; GET /.well-known/x402 states its amount.
-- POST /attest-delivery (signed delivery receipt for a third-party paid exchange): same free daily quota, then USD 0.05 per call in USDC.
-- The verification loop prices granularly: extract cheap (0.005), then buy the payment-to-delivery accountability bundle (0.05).
+- POST /check (batch document check, an opt-in AI service) and POST /attest-delivery (signed delivery receipt for a third-party paid exchange): free, 10 documents a day per address over both on the hosted engine. They are not for sale, because a language model step reaches their verdicts. Past the limit they answer HTTP 429 with the time they open again.
+- What is priced is rule-based and uses no language model: extract (0.005) and resolve (0.005).
 - Payment: x402 protocol, v1 and v2 both accepted (X-PAYMENT or PAYMENT-SIGNATURE header), "exact" scheme, USDC on Base (eip155:8453). No account or API key.
 - Machine-readable manifest: GET /.well-known/x402 on any x402-enabled deployment.
 - Flow: POST /extract -> HTTP 402 with payment requirements -> sign EIP-3009 USDC authorization -> retry with payment header -> result + settlement receipt in X-PAYMENT-RESPONSE / PAYMENT-RESPONSE.

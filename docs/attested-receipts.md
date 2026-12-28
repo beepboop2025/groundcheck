@@ -147,10 +147,11 @@ until you rotate, so treat it like any other private key.
 
 ## The x402 angle
 
-Groundcheck's `/check` endpoint is machine payable over x402 (see
+Groundcheck's `/extract` endpoint is machine payable over x402 (see
 `docs/x402.md`). Attestation is what makes that purchase auditable: the agent
-pays a few cents, gets a verdict report, and the receipt in the same response
+pays half a cent, gets the claims of a text, and the receipt in the same response
 is durable proof of exactly what was bought, over which input, from whom, and
-when. The principal who funded the wallet does not have to trust the agent's
+when. The free answers of `/verify` and `/check` carry the same kind of receipt.
+The principal who funded the wallet does not have to trust the agent's
 summary of what Groundcheck said, and a dispute about a verdict months later
 can be settled from the saved response JSON alone.

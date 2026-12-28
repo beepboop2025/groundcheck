@@ -232,14 +232,14 @@ def test_mcp_tool_text_carries_the_statement(client):
         == disclosure.EXTRACT
 
 
-def test_check_still_answers_with_an_offer(client, monkeypatch):
-    """The copy says an unpaid /check still gets an x402 offer. If /check
-    pricing is ever switched off on the server, this fails: update the copy."""
+def test_check_answers_free_as_the_copy_says(client, monkeypatch):
+    """The copy says /check is free with a daily limit. If it ever gets a price
+    again on the hosted engine, this fails: update the copy."""
     monkeypatch.setenv("GROUNDCHECK_X402_PAY_TO", "0x000000000000000000000000000000000000dEaD")
     monkeypatch.setenv("GROUNDCHECK_X402_NETWORK", "base")
     monkeypatch.setattr(app_module.config, "X402_FREE_PER_DAY", 0)
     r = client.post("/check", json={"text": TEXT})
-    assert r.status_code == 402 and r.json()["accepts"]
+    assert r.status_code == 200 and "accepts" not in r.json()
 
 
 # ---- 4. advertised metadata, both surfaces --------------------------------------
@@ -295,13 +295,13 @@ def test_no_surface_lets_a_verdict_make_the_decision():
 
 
 def test_draft_prompt_leads_with_the_free_check_and_sells_nothing():
-    """The pre-publication prompt offers the free per-sentence check first,
-    never asks the agent to pay for the whole-document check (it is not on the
-    price list), names the model step and leaves the decision with the author."""
+    """The pre-publication prompt offers the free per-sentence check first, says
+    that the whole-document check is free with a daily limit, asks nobody to
+    pay, names the model step and leaves the decision with the author."""
     title, desc, args, body = mcp_http.PROMPTS["pre_publish_gate"]
     text = body({a["name"]: "x" for a in args})
     assert text.index("verify_claim") < text.index("check_citations")
-    assert "(free)" in text and "not on the price list" in text
+    assert "(free)" in text and "daily limit" in text
     assert not re.search(r"\bpa(?:id|y|ying)\b", text, re.I), "the prompt asks the agent to pay"
     assert "language model" in text and "not an approval" in text and "I decide" in text
     assert not DASHES.search(" ".join((title, desc, text)))
@@ -372,19 +372,21 @@ def _amount(value: float) -> str:
     return f"{value:g}"
 
 
-def test_check_carries_no_typed_price():
-    check = _amount(config.X402_PRICES_USD["/check"])
+def test_the_free_routes_carry_no_typed_price():
+    assert not {"/check", "/attest-delivery"} & set(config.X402_PRICES_USD)
     readme = _section(_read("README.md"), "### Machine-payable hosting (x402)")
     pricing = _section(_read("llms.txt"), "## Pricing")
     docs = _read("docs/x402.md").split("## Enabling it")[0]
     delivery = _read("docs/delivery-attestation.md")
     for where, text in (("README", readme), ("llms.txt", pricing), ("docs/x402.md", docs),
                         ("docs/delivery-attestation.md", delivery)):
-        assert f"${check}" not in text and f"USD {check}" not in text \
-            and f"({check})" not in text, f"{where} still lists the /check price"
-        assert "not on the price list" in text, where
+        for old in ("0.02", "0.05"):
+            assert not re.search(rf"(?<![\d.]){re.escape(old)}(?!\d)", text), \
+                f"{where} still names the old price {old}"
+        assert "free" in text and ("daily limit" in text or "documents a day" in text), where
+        assert "not on the price list" not in text, where
     remote = _section(_read("llms.txt"), "## Remote MCP (no install)")
-    assert "check_citations is not on the price list" in remote
+    assert "check_citations and attest_delivery are free with a daily limit" in remote
     assert not DASHES.search(remote), "llms.txt Remote MCP line: em or en dash"
 
 
@@ -392,7 +394,7 @@ def test_typed_prices_match_the_engine_defaults():
     prices = config.X402_PRICES_USD
     readme = _section(_read("README.md"), "### Machine-payable hosting (x402)")
     found = re.findall(r"`(/[a-z-]+)`\s+\$(\d+(?:\.\d+)?)", readme)
-    assert {p for p, _ in found} == {"/extract", "/resolve", "/attest-delivery"}
+    assert {p for p, _ in found} == {"/extract", "/resolve"} == set(prices)
     for path, amount in found:
         assert float(amount) == prices[path], ("README", path)
 
@@ -401,22 +403,19 @@ def test_typed_prices_match_the_engine_defaults():
         if m and m.group(1) in prices:
             for amount in re.findall(r"USD (\d+(?:\.\d+)?)", line):
                 assert float(amount) == prices[m.group(1)], ("llms.txt", line)
-    loop = re.search(r"extract cheap \((\d+\.\d+)\).*bundle \((\d+\.\d+)\)", _read("llms.txt"))
-    assert loop and float(loop.group(1)) == prices["/extract"] \
-        and float(loop.group(2)) == prices["/attest-delivery"]
+    listed = re.search(r"extract \((\d+\.\d+)\) and resolve \((\d+\.\d+)\)", _read("llms.txt"))
+    assert listed and float(listed.group(1)) == prices["/extract"] \
+        and float(listed.group(2)) == prices["/resolve"]
 
     docs = _read("docs/x402.md")
     rows = re.findall(r"\| `POST (/[a-z-]+)`[^|]*\| \*\*\$(\d+(?:\.\d+)?)/call\*\* \|", docs)
-    assert {p for p, _ in rows} == {"/extract", "/resolve", "/attest-delivery"}
+    assert {p for p, _ in rows} == {"/extract", "/resolve"}
     for path, amount in rows:
         assert float(amount) == prices[path], ("docs/x402.md", path)
-    loop = re.search(r"extract cheap \(\$(\d+\.\d+)\).*?bundle \(\$(\d+\.\d+)", docs, re.S)
-    assert loop and float(loop.group(1)) == prices["/extract"] \
-        and float(loop.group(2)) == prices["/attest-delivery"]
 
     delivery = _read("docs/delivery-attestation.md")
     rows = re.findall(r"\| `POST (/[a-z-]+)` \| \$(\d+(?:\.\d+)?) \|", delivery)
-    assert {p for p, _ in rows} == {"/extract", "/attest-delivery"}
+    assert {p for p, _ in rows} == {"/extract"}
     for path, amount in rows:
         assert float(amount) == prices[path], ("docs/delivery-attestation.md", path)
     assert len(re.findall(r"\$\d", delivery)) == len(rows), \
