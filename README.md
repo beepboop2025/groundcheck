@@ -51,6 +51,75 @@ with the answer, and the `classifier` field names what ran. With no provider
 configured, no model runs and every verdict outside the New York Fed route is
 `unverified`.
 
+## For newsrooms
+
+Groundcheck can read a draft before it is published and return a verdict for
+each checkable claim it finds. It is MIT-licensed and runs on your own
+computer. This section describes only what it does today.
+
+**What you can ask it**
+
+- `check_citations` (`POST /check`): give it a draft. It picks out the
+  sentences that look like checkable claims, using fixed rules, checks each one
+  (8 claims by default, up to 20) and returns a claim-by-claim report: verdict,
+  confidence and a one-line reason. The report does not list sources; run
+  `verify_claim` on a claim to see them.
+- `verify_claim` (`POST /verify`): give it one claim. It returns `supported`,
+  `refuted` or `unverified`, a confidence score, and the sources it read, each
+  with its link and the passage it used.
+- `extract_claims` (`POST /extract`): lists the claims without checking them.
+  It uses fixed sentence rules and no language model, so the same text always
+  yields the same claims.
+
+**How a verdict is reached**
+
+1. Sources are retrieved first: Wikipedia and GDELT news by default, or a
+   search endpoint you configure.
+2. A language model does one narrow job. It labels each retrieved passage as
+   supporting, refuting or neutral on the claim, and it is instructed to judge
+   only from the passage text, not from outside knowledge. This step needs a
+   key from a supported model provider (the Quickstart below uses a free Groq
+   key).
+3. A fixed rule in `engine/groundcheck_engine/verdict.py` turns those labels
+   into the verdict. If sources disagree, the verdict is `unverified`, never a
+   majority vote. If no source is found, or none takes a clear stance, the
+   verdict is `unverified`. A single source is a lean, not a ruling: its
+   confidence is capped at 0.6 and it is tagged `insufficient`.
+4. When a sentence joins claims with "and" or a semicolon, and the split is
+   clean, each part is checked on its own evidence. One refuted part refutes
+   the whole sentence, and one unverified part keeps it from being `supported`.
+5. Under the default retrieval with no language model configured, nothing
+   labels the passages, so every verdict outside the official rate check below
+   is `unverified`.
+
+**Official interest rates.** Under the default retrieval, an exact, dated
+SOFR, EFFR or OBFR claim such as `SOFR was 3.94% on 2026-11-24.` is compared
+with the rate the Federal Reserve Bank of New York published for that date,
+with no language model. The source it returns keeps the date, the retrieval
+time and a SHA-256 digest of the New York Fed's response. If no rate was
+published for that date, the claim stays `unverified`: Groundcheck does not
+borrow a neighbouring day's rate or infer a date.
+
+**Limits to know**
+
+- Calibration so far uses 64 general-knowledge and ticker-identity claims, not
+  newsroom copy. The error bound in the `guarantee` field holds only for claims
+  like those, so Groundcheck's error rate on newsroom copy has not been
+  measured.
+- Groundcheck can only check a claim against what the retrieval returns.
+  Records that Wikipedia and GDELT news do not carry are out of its reach
+  unless you configure a search endpoint that holds them.
+- A verdict is a signal for an editor to read with its sources, not an
+  approval to publish.
+- Each of these results carries a signed receipt of what Groundcheck returned
+  and when; for `verify_claim` it also binds the sources and the exact passages
+  read. On your own computer the signing key changes on every restart unless
+  you set `GROUNDCHECK_ATTEST_KEY` ([docs/attested-receipts.md](docs/attested-receipts.md)).
+
+**See it run.** [docs/newsroom-demo.md](docs/newsroom-demo.md) shows the exact
+commands and the unedited output of one local run on four short claims, with
+no language model configured.
+
 ## Architecture
 
 Two parts, each in the language that fits it:
