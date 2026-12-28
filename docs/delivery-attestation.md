@@ -98,19 +98,20 @@ signature fails. A saved response JSON is a self-contained dispute artifact.
 
 ## Pricing
 
-Delivery attestation is the bundle tier of the priced steps. Grounding a
-whole document (`/check`, an opt-in AI service) is not on the price list.
+Delivery attestation and grounding a whole document (`/check`, an opt-in AI
+service) are free with a daily limit: 10 documents per address and UTC day over
+the two together on the hosted engine, and no limit on your own.
 
 | step | endpoint | price |
 |---|---|---|
 | extract | `POST /extract` | $0.005 |
 | ground one claim | `POST /verify` | free, rate-limited |
-| ground a whole document | `POST /check` | not on the price list; an unpaid call still gets an x402 offer, and `GET /.well-known/x402` states its amount |
-| attest delivery (bundle) | `POST /attest-delivery` | $0.05 |
+| ground a whole document | `POST /check` | free, with a daily limit |
+| attest delivery | `POST /attest-delivery` | free, with the same daily limit |
 
 An agent that only wants to see which claims a document makes pays the
-extract price; one that wants the full payment-to-delivery accountability
-trail pays the bundle price, whose claim checks use the language model step
-described above. All prices are operator dials (`GROUNDCHECK_X402_PRICE_*`,
+extract price. The claim checks of a delivery attestation use the language
+model step described above, which is why it isn't for sale. All prices are
+operator dials (`GROUNDCHECK_X402_PRICE_*`,
 [x402.md](x402.md)), and `GET /.well-known/x402` on a deployment states what
 it charges.

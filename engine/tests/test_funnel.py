@@ -42,6 +42,9 @@ def client(monkeypatch):
 def _enable(monkeypatch, free_per_day=0):
     monkeypatch.setenv("GROUNDCHECK_X402_PAY_TO",
                        "0x000000000000000000000000000000000000dEaD")
+    # /check and /attest-delivery are free by default (test_free_documents.py).
+    # These tests are about the payment gate, so they set an operator's price.
+    monkeypatch.setitem(app_mod.config.X402_PRICES_USD, "/check", 0.02)
     monkeypatch.setattr(app_mod.config, "X402_FREE_PER_DAY", free_per_day)
 
 

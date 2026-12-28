@@ -46,19 +46,24 @@ CALIBRATION_PATH = os.getenv(
                  "calibration", "calibration.json"))
 
 # ---- x402 pay-per-call (dormant unless GROUNDCHECK_X402_PAY_TO is set) ----
-# Endpoint path -> USD per call. /verify and /search stay free by design:
-# the single-claim surface is the adoption funnel; the batch document check
-# is the one that burns real retrieval + LLM budget per claim. /resolve is the
-# attested-enrichment call: canonical instrument identity with provenance.
-X402_PRICES_USD = {
-    "/check": float(os.getenv("GROUNDCHECK_X402_PRICE_CHECK", "0.02")),
-    "/resolve": float(os.getenv("GROUNDCHECK_X402_PRICE_RESOLVE", "0.005")),
-    # Granular verification-loop pricing (StableEnrich pattern): extract cheap,
-    # ground per document, buy the full delivery attestation as the bundle.
-    "/extract": float(os.getenv("GROUNDCHECK_X402_PRICE_EXTRACT", "0.005")),
-    "/attest-delivery": float(
-        os.getenv("GROUNDCHECK_X402_PRICE_ATTEST_DELIVERY", "0.05")),
+# Endpoint path -> USD per call. A path without a price is free. /verify and
+# /search are free by design. /check and /attest-delivery are free since
+# 28 December 2026: a language model step reaches their verdicts, so they are
+# not for sale. An operator who sets a price above 0 for one of them charges
+# for it again on their own deployment. /resolve and /extract are rule-based.
+_X402_PRICES = {
+    "/check": os.getenv("GROUNDCHECK_X402_PRICE_CHECK", "0"),
+    "/resolve": os.getenv("GROUNDCHECK_X402_PRICE_RESOLVE", "0.005"),
+    "/extract": os.getenv("GROUNDCHECK_X402_PRICE_EXTRACT", "0.005"),
+    "/attest-delivery": os.getenv("GROUNDCHECK_X402_PRICE_ATTEST_DELIVERY", "0"),
 }
-# Free /check calls per IP per UTC day before a 402 is returned (0 = none).
+X402_PRICES_USD = {path: float(usd) for path, usd in _X402_PRICES.items()
+                   if float(usd) > 0}
+# The two free routes that read a whole document cost up to twenty searches and
+# model calls each. A hosted engine (one with a receiving address) counts them
+# per address and UTC day; your own engine has no limit. 0 = no limit anywhere.
+DOCUMENT_PATHS = ("/check", "/attest-delivery")
+FREE_DOCUMENTS_PER_DAY = int(os.getenv("GROUNDCHECK_FREE_DOCUMENTS_PER_DAY", "10"))
+# Free calls to a priced path per IP per UTC day before a 402 (0 = none).
 # Best-effort per warm serverless instance, same caveat as the rate limiter.
 X402_FREE_PER_DAY = int(os.getenv("GROUNDCHECK_X402_FREE_PER_DAY", "5"))

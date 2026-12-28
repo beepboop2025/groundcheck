@@ -54,6 +54,10 @@ def _enable_x402(monkeypatch, free_per_day=0):
     monkeypatch.setenv("GROUNDCHECK_X402_PAY_TO",
                        "0x000000000000000000000000000000000000dEaD")
     monkeypatch.setenv("GROUNDCHECK_X402_NETWORK", "base")
+    # /check and /attest-delivery are free by default (test_free_documents.py).
+    # These tests are about the payment gate, so they set an operator's price.
+    monkeypatch.setitem(app_module.config.X402_PRICES_USD, "/check", 0.02)
+    monkeypatch.setitem(app_module.config.X402_PRICES_USD, "/attest-delivery", 0.05)
     monkeypatch.setattr(app_module.config, "X402_FREE_PER_DAY", free_per_day)
 
 
@@ -136,8 +140,7 @@ def test_batch_is_capped(client):
 def test_get_describes_the_endpoint(client):
     body = client.get("/mcp").json()
     assert body["transport"] == "streamable-http"
-    assert set(body["paid_tools"]) == {"check_citations", "resolve_instrument",
-                                       "extract_claims", "attest_delivery"}
+    assert set(body["paid_tools"]) == {"resolve_instrument", "extract_claims"}
 
 
 # ---- tools ---------------------------------------------------------------------

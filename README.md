@@ -80,7 +80,7 @@ verify_claim ─▶ TS MCP server ─HTTP▶ Python engine
 | `check_citations(text, maxClaims?)` | Before publishing an AI-generated draft | per-claim verdict report |
 | `attribution_badge()` | Want to mark content as checked | a Markdown badge |
 | `resolve_instrument(query, idType?, maxResults?)` | Text names a security and you need to know exactly which one | canonical FIGI records + provenance (Bloomberg open symbology) |
-| `extract_claims(text, maxClaims?)` | Want to see which claims a document makes before paying to ground them | atomic checkable claims + a signed receipt bound to the input hash |
+| `extract_claims(text, maxClaims?)` | Want to see which claims a document makes before grounding them | atomic checkable claims + a signed receipt bound to the input hash |
 | `attest_delivery(service, response_text, …)` | You paid another service over x402 and will act on (or account for) its output | a signed **delivery receipt** binding payment → delivery → grounded content ([docs](docs/delivery-attestation.md)) |
 
 `verdict` is one of `supported` · `refuted` · `unverified`. Each verdict also
@@ -197,11 +197,11 @@ A hosted engine can charge AI agents per call in USDC over the
 [x402 protocol](https://x402.org): HTTP 402 plus a signed transfer authorization,
 no accounts or API keys. Dormant unless `GROUNDCHECK_X402_PAY_TO` is set;
 `/verify` stays free forever and is the way to evaluate output before paying.
-Priced calls: **`/extract` $0.005, `/resolve` $0.005 and `/attest-delivery`
-$0.05**. `/check` is not on the price list, because its verdicts come from a
-language model ([AI disclosure](#ai-disclosure)); the hosted engine still
-answers an unpaid `/check` call with an x402 offer, whose amount
-`GET /.well-known/x402` states. Both protocol generations (v1 and v2) are
+Priced calls: **`/extract` $0.005 and `/resolve` $0.005**, both rule-based.
+`/check` and `/attest-delivery` are free, 10 documents a day per address over
+both on the hosted engine: a language model step reaches their verdicts, so
+they are not for sale ([AI disclosure](#ai-disclosure)). Your own engine has no
+such limit. Both protocol generations (v1 and v2) are
 accepted, and agents can read every offer at `GET /.well-known/x402`. Full
 operator guide: [docs/x402.md](docs/x402.md).
 

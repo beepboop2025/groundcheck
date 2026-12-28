@@ -44,7 +44,7 @@ from typing import Deque, Optional
 
 # Stages, in funnel order. Ordering is load-bearing: the ops summary reports them
 # in this sequence so a drop-off is read top to bottom.
-STAGES = ("probe", "unpaid", "free", "malformed", "verify_fail",
+STAGES = ("probe", "unpaid", "free", "limit", "malformed", "verify_fail",
           "engine_error", "settle_fail", "paid")
 
 # Stages that prove a buyer client got far enough to actually attempt payment.

@@ -88,7 +88,7 @@ server.tool(
     "document was checked. Limits: only " +
     "declarative factual sentences are checked (questions and opinions are skipped), at " +
     "most maxClaims of them, with the same source-coverage limits as single-claim " +
-    "verification. Paid per call on the hosted engine (x402); free on a local engine.",
+    "verification. Free, with a daily limit on the hosted engine and none on a local one.",
   {
     text: z.string().max(100_000).describe("Text whose factual claims should be checked."),
     maxClaims: z.number().int().min(1).max(20).default(8).optional(),
@@ -109,10 +109,10 @@ server.tool(
   "resolve_instrument",
   "Resolve a security identifier (ticker, ISIN, CUSIP, SEDOL or FIGI) or an instrument " +
     "name to canonical FIGI records via OpenFIGI, Bloomberg's open symbology, with " +
-    "provenance and a signed receipt. Rule-based, no language model. Useful whenever a " +
+    "provenance (source, address and time). Rule-based, no language model. Useful whenever a " +
     "claim, order or document names a " +
     "security: it shows exactly which instrument is meant, disambiguating colliding " +
-    "tickers, and the receipt proves the mapping. An explicit identifier resolves more " +
+    "tickers, and the provenance says where the mapping came from. An explicit identifier resolves more " +
     "reliably than a plain name; idType is auto-detected when omitted. Limits: conservative " +
     "by design, it returns matched=false rather than guessing on an ambiguous name, and it " +
     "does not price instruments or resolve crypto tokens. Paid per call on the hosted " +
@@ -147,7 +147,7 @@ server.tool(
   "Split text into independently checkable atomic factual claims: the low-cost first step " +
     "of a verification loop (extract, ground, attest). Returns claims, count and " +
     "input_sha256, plus a signed receipt bound to the input hash. Useful to see which " +
-    "claims a document makes before paying to ground them, to budget a verification pass by " +
+    "claims a document makes before grounding them, to budget a verification pass by " +
     "grounding only the claims that matter, or to prove later exactly which claims came " +
     "from which text. Extraction is rule-based and auditable (sentence filtering plus " +
     "conjunction splitting, no LLM), so the same text always yields the same claims. " +
@@ -185,7 +185,7 @@ server.tool(
     "contradicted or confirmed). Limits: it judges consistency with what was advertised, " +
     "never service quality. Payment binding records which receipt was presented; on-chain " +
     "confirmation is a separate step. Claim checks share the usual source-coverage limits. " +
-    "Paid per call on the hosted engine (x402).",
+    "Free, with a daily limit on the hosted engine and none on a local one.",
   {
     service: z.string().min(1).max(500)
       .describe("URL (or name) of the paid service whose delivery is being verified."),

@@ -43,7 +43,7 @@ from .verdict import compute_verdict
 
 app = FastAPI(
     title="Groundcheck Engine",
-    version="0.7.3",
+    version="0.7.4",
     contact={
         "name": "Groundcheck",
         "url": "https://github.com/beepboop2025/groundcheck",
@@ -69,8 +69,8 @@ def _deref(node, defs, depth=0):
 
 
 def _custom_openapi() -> dict:
-    """Mark /check as x402-paid and everything else as free (security: []) so
-    discovery indexes probe only the paid surface."""
+    """Mark the priced paths as x402-paid and everything else as free
+    (security: []) so discovery indexes probe only the paid surface."""
     if app.openapi_schema:
         return app.openapi_schema
     schema = _base_openapi()
@@ -79,16 +79,17 @@ def _custom_openapi() -> dict:
     schema["info"]["x-guidance"] = (
         "POST /verify with {claim} to ground one factual claim (free, rate "
         "limited). POST /check with {text} to extract and verify every claim "
-        "in a document (x402 paid, small free daily quota). Both return "
+        "in a document (free, with a daily limit per address). Both return "
         "verdicts (supported/refuted/unverified), confidence scores, and "
         "cited sources. POST /resolve with {query} to map a ticker/ISIN/"
         "CUSIP/FIGI/name to canonical instrument identity with provenance "
-        "(x402 paid, same free quota). POST /extract with {text} for claim "
-        "extraction alone (x402 paid, cheapest step of the loop). POST "
+        "(x402 paid, small free daily quota). POST /extract with {text} for "
+        "claim extraction alone (x402 paid, same free quota). POST "
         "/attest-delivery with {service, response_text, payment_receipt?, "
         "advertised_schema?} to verify what a PAID third-party service "
         "delivered and receive a signed, offline-verifiable delivery receipt "
-        "binding payment to delivery to grounded content (x402 paid). "
+        "binding payment to delivery to grounded content (free, same daily "
+        "limit as /check). "
         "Where a language model sits: stance classification on /verify, /check "
         "and the claim checks of /attest-delivery (an opt-in AI service); "
         "/extract and /resolve are rule-based and use no model. Every result "
@@ -202,6 +203,36 @@ def _free_quota_take(ip: str, ua: str = "") -> int | None:
     return config.X402_FREE_PER_DAY - rec[1]
 
 
+# Free documents per address: ip -> [utc day number, documents used]. Best-effort
+# per warm instance, same as the ledger above.
+_documents_used: Dict[str, List[int]] = {}
+
+
+def _document_counted(path: str | None) -> bool:
+    """Whether a path is a free document route that this engine counts."""
+    return (path in config.DOCUMENT_PATHS and config.FREE_DOCUMENTS_PER_DAY > 0
+            and x402.enabled() and x402.price_usd(path) is None)
+
+
+def _document_take(ip: str) -> int | None:
+    """Count one free document; how many are left today, or None if none was."""
+    day = int(time.time() // 86400)
+    rec = _documents_used.get(ip)
+    if rec is None or rec[0] != day:
+        rec = _documents_used[ip] = [day, 0]
+    if rec[1] >= config.FREE_DOCUMENTS_PER_DAY:
+        return None
+    rec[1] += 1
+    return config.FREE_DOCUMENTS_PER_DAY - rec[1]
+
+
+def _documents_spent() -> dict:
+    return {"error": f"the {config.FREE_DOCUMENTS_PER_DAY} free documents a day for this "
+                     "address are used; they open again at 00:00 UTC. A single claim "
+                     "(POST /verify) stays free, and your own engine has no limit: "
+                     "https://github.com/beepboop2025/groundcheck"}
+
+
 def _unpaid_reason(path: str, what: str = "") -> str:
     """What to tell a caller that reached the paywall without paying.
 
@@ -233,6 +264,18 @@ def _pay_402(path: str, resource: str, error: str) -> JSONResponse:
 @app.middleware("http")
 async def x402_gate(request: Request, call_next):
     path = request.url.path
+    if request.method == "POST" and _document_counted(path):
+        ip = _client_ip(request)
+        left = _document_take(ip)
+        funnel.record("limit" if left is None else "free", path=path, ip=ip,
+                      ua=request.headers.get("User-Agent", ""),
+                      reason="daily documents used" if left is None else f"{left} left today")
+        if left is None:
+            return JSONResponse(_documents_spent(), status_code=429, headers={
+                "Retry-After": str(86400 - int(time.time()) % 86400)})
+        resp = await call_next(request)
+        resp.headers["X-Groundcheck-Free-Remaining"] = str(left)
+        return resp
     if not (x402.enabled() and x402.price_usd(path) is not None):
         return await call_next(request)
 
@@ -717,7 +760,8 @@ async def mcp_get() -> JSONResponse:
         "protocolVersion": mcp_http.PROTOCOL_VERSION,
         "server": {"name": mcp_http.SERVER_NAME, "version": mcp_http.SERVER_VERSION},
         "usage": "POST JSON-RPC 2.0 here (initialize, tools/list, tools/call).",
-        "paid_tools": sorted(mcp_http.TOOL_PRICED_AS),
+        "paid_tools": sorted(name for name, path in mcp_http.TOOL_PRICED_AS.items()
+                             if x402.price_usd(path) is not None),
     })
 
 
@@ -757,9 +801,31 @@ def _mcp_priced(msg: Any) -> str | None:
     refused, and dispatch returns for both before reaching the handler, so
     neither buys anything and neither may be metered.
     """
+    path = _mcp_rest_path(msg)
+    return path if x402.price_usd(path) is not None else None
+
+
+def _mcp_rest_path(msg: Any) -> str | None:
+    """The REST path behind a message that dispatch will run a handler for."""
     if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0" or "id" not in msg:
         return None
     return mcp_http.TOOL_PRICED_AS.get(_mcp_tool_name(msg))
+
+
+def _mcp_documents_over(msgs: List[Any], ip: str, ua: str) -> Dict[int, dict]:
+    """Count the free documents in a body, in order, before any of it runs. The
+    messages over the day's number answer with a tool error instead."""
+    over: Dict[int, dict] = {}
+    for i, m in enumerate(msgs):
+        path = _mcp_rest_path(m)
+        if not _document_counted(path):
+            continue
+        left = _document_take(ip)
+        funnel.record("limit" if left is None else "free", path=f"mcp:{path}", ip=ip, ua=ua,
+                      reason="daily documents used" if left is None else f"{left} left today")
+        if left is None:
+            over[i] = mcp_http._text_result(m["id"], _documents_spent(), is_error=True)
+    return over
 
 
 def _mcp_is_payment_offer(response: Any) -> bool:
@@ -896,6 +962,7 @@ async def mcp_post(request: Request, body: Any = Body(default=None)) -> Response
     # Every message in the body is priced, not only a lone one.
     priced = [_mcp_priced(m) for m in msgs]
     paid_paths = [p for p in priced if p]
+    over = _mcp_documents_over(msgs, ip, ua)
     # MCP tool calls share the REST funnel and are tagged with the transport,
     # so an operator can see which one the demand arrives on.
     seen = functools.partial(funnel.record, method="POST", ip=ip, ua=ua)
@@ -904,7 +971,7 @@ async def mcp_post(request: Request, body: Any = Body(default=None)) -> Response
         # Every POST leaves a line, including bodies that owe nothing.
         seen("probe", path="mcp:unpriced", reason=_mcp_shape(msgs))
         return _mcp_response(
-            body, await _mcp_results(msgs, {}), {}, origin=origin)
+            body, await _mcp_results(msgs, over), {}, origin=origin)
 
     async def refuse(error: str, stage: str, reason: str,
                      slots: List[Any] | None = None, **fields) -> Response:
@@ -913,7 +980,7 @@ async def mcp_post(request: Request, body: Any = Body(default=None)) -> Response
         `slots` carries results the request already produced, so a refusal after
         dispatch replaces the paid answers without re-running the free ones.
         """
-        blocked: Dict[int, dict] = {}
+        blocked: Dict[int, dict] = dict(over)
         headers: dict = {}
         for i, p in enumerate(priced):
             if p is None:
@@ -931,7 +998,7 @@ async def mcp_post(request: Request, body: Any = Body(default=None)) -> Response
     # free daily quota first, then a 402 offer, then verify + settle or nothing.
     raw = x402.payment_header(request.headers)
     if raw is None:
-        blocked: Dict[int, dict] = {}
+        blocked: Dict[int, dict] = dict(over)
         headers: dict = {}
         for i, p in enumerate(priced):
             if p is None:
@@ -969,7 +1036,7 @@ async def mcp_post(request: Request, body: Any = Body(default=None)) -> Response
     ok, why = x402.verify(payment, reqs)
     if not ok:
         return await refuse(why, "verify_fail", why, dialect=dialect, amount_usd=price)
-    slots = await _mcp_results(msgs, {})
+    slots = await _mcp_results(msgs, over)
     settled, receipt = x402.settle(payment, reqs)
     if not settled:  # fail-closed: no settle, no result
         error = str(receipt.get("errorReason") or "settlement failed")
