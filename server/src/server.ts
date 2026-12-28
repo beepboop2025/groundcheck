@@ -7,6 +7,7 @@ import { z } from "zod";
 
 import {
   ENGINE_URL,
+  LimitReachedError,
   PaymentRequiredError,
   attestDelivery,
   checkCitations,
@@ -18,7 +19,7 @@ import { ensureEngine } from "./spawn.js";
 import { attributionBadge, attributionFooter } from "./attribution.js";
 import type { VerifyResult } from "./types.js";
 
-const server = new McpServer({ name: "groundcheck", version: "0.6.1" });
+const server = new McpServer({ name: "groundcheck", version: "0.6.2" });
 
 // A 402 from a hosted engine is a payment offer, not a failure: return it as a
 // readable isError result (with the raw offer in structuredContent) so the
@@ -28,6 +29,21 @@ function paymentRequired(err: PaymentRequiredError) {
   return {
     content: [{ type: "text" as const, text: err.message }],
     structuredContent: err.offer ?? undefined,
+    isError: true,
+  };
+}
+
+// A 429: the engine is up and this address has used its share. Say so, and when
+// it is free again.
+function limitReached(err: LimitReachedError) {
+  const hours = err.retryAfterSeconds ? Math.ceil(err.retryAfterSeconds / 3600) : 0;
+  const when = hours ? ` Free again in about ${hours} hour${hours === 1 ? "" : "s"}.` : "";
+  return {
+    content: [{
+      type: "text" as const,
+      text: `${err.message.replace(/[.\s]*$/, ".")}${when} A local engine has no limit: ` +
+        "https://github.com/beepboop2025/groundcheck",
+    }],
     isError: true,
   };
 }
@@ -67,7 +83,8 @@ server.tool(
     let result: VerifyResult;
     try {
       result = await verifyClaim(claim, maxSources);
-    } catch {
+    } catch (err) {
+      if (err instanceof LimitReachedError) return limitReached(err);
       result = engineDown(claim);
     }
     return {
@@ -99,6 +116,7 @@ server.tool(
       return { content: [{ type: "text", text: JSON.stringify(report, null, 2) }] };
     } catch (err) {
       if (err instanceof PaymentRequiredError) return paymentRequired(err);
+      if (err instanceof LimitReachedError) return limitReached(err);
       const payload = { checked: 0, backend: "offline", report: [], error: `Engine unreachable at ${ENGINE_URL}` };
       return { content: [{ type: "text", text: JSON.stringify(payload, null, 2) }] };
     }
@@ -131,6 +149,7 @@ server.tool(
       return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
     } catch (err) {
       if (err instanceof PaymentRequiredError) return paymentRequired(err);
+      if (err instanceof LimitReachedError) return limitReached(err);
       const payload = {
         query,
         matched: false,
@@ -166,6 +185,7 @@ server.tool(
       return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
     } catch (err) {
       if (err instanceof PaymentRequiredError) return paymentRequired(err);
+      if (err instanceof LimitReachedError) return limitReached(err);
       const payload = { count: 0, claims: [], method: "offline", error: `Engine unreachable at ${ENGINE_URL}` };
       return { content: [{ type: "text", text: JSON.stringify(payload, null, 2) }] };
     }
@@ -195,7 +215,7 @@ server.tool(
       .describe("What was asked of the service (optional; bound by hash when given)."),
     paymentReceipt: z.string().max(16_384).optional()
       .describe("x402 settlement receipt from the paid call (X-PAYMENT-RESPONSE / PAYMENT-RESPONSE value, base64 or raw JSON)."),
-    advertisedSchema: z.record(z.unknown()).optional()
+    advertisedSchema: z.record(z.string(), z.unknown()).optional()
       .describe("JSON schema the service advertised for its output (from its 402 offer or Bazaar listing)."),
     maxClaims: z.number().int().min(1).max(20).default(8).optional()
       .describe("Max claims in the delivered content to ground (1-20)."),
@@ -213,6 +233,7 @@ server.tool(
       return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
     } catch (err) {
       if (err instanceof PaymentRequiredError) return paymentRequired(err);
+      if (err instanceof LimitReachedError) return limitReached(err);
       const payload = {
         service,
         delivery_verdict: "unverifiable",
