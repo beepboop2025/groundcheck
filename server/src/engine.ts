@@ -16,6 +16,18 @@ export class PaymentRequiredError extends Error {
   }
 }
 
+// The hosted engine answered 429: it is up and the request was fine, the caller
+// has used its share for now. Tool handlers say that, and when to come back,
+// instead of calling the engine unreachable.
+export class LimitReachedError extends Error {
+  readonly retryAfterSeconds: number | null;
+  constructor(message: string, retryAfterSeconds: number | null) {
+    super(message);
+    this.name = "LimitReachedError";
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
 async function postJson<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch(`${ENGINE_URL}${path}`, {
     method: "POST",
@@ -39,6 +51,14 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
         `use the free verify_claim tool, or run a local engine (it is free): ` +
         `https://github.com/beepboop2025/groundcheck`,
       (info as Record<string, unknown> | null) ?? null,
+    );
+  }
+  if (res.status === 429) {
+    const info = (await res.json().catch(() => null)) as { error?: string } | null;
+    const wait = Number(res.headers.get("retry-after"));
+    throw new LimitReachedError(
+      info?.error ?? "The hosted engine's limit for this address is reached for now.",
+      Number.isFinite(wait) && wait > 0 ? wait : null,
     );
   }
   if (!res.ok) {
